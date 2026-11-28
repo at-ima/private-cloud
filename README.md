@@ -16,11 +16,14 @@ MacBook は自宅LANに繋ぐだけで Time Machine バックアップが自動�
 | Netdata | 19999 | システム監視 |
 | Pi-hole | 8888 (host) | DNS広告ブロック |
 
+Docker で公開しているポート(1139, 1445, 2283, 8080, 3000, 19999)は、`.env` の `SERVER_IP`(サーバーの LAN の IPv4 アドレス)だけで待ち受ける。IPv6 では公開しない。Docker が公開したポートには ufw の制限が効かないため、この方法で絞っている。そのため、サーバー自身からも `localhost` ではなく `http://<SERVER_IP>:<ポート>` でつなぐ。host ネットワークで動くもの(Time Machine の 445、Pi-hole の 53・8888)は、ufw で LAN のアドレス範囲からだけ許可する。
+
 ## ディレクトリ構成
 
 ```text
 docker/
 ├── docker-compose.yml
+├── .env.example        # .env のひな形（.env 自体は gitignore対象）
 ├── timemachine-conf/    # Time Machine ユーザーごとの設定（gitignore対象、各自作成）
 └── nextcloud-custom/   # Nextcloud カスタムDockerfile
     ├── Dockerfile
@@ -32,40 +35,13 @@ docker/
 
 ### 1. 環境変数の設定
 
-`.env` ファイルをプロジェクトルートに作成し、以下の変数を設定する。
+`.env.example` を `.env` にコピーし、値を自分の環境に合わせて書き換える。`.env` は git の管理外。
 
-```env
-# Samba
-SAMBA_USER=your_user
-SAMBA_PASS=your_password
-
-# Time Machine（1台目）
-TM_USER=your_user
-TM_PASS=your_password
-
-# Time Machine（2台目）
-TM_USER2=your_user2
-TM_PASS2=your_password2
-
-# Immich
-IMMICH_DB_USER=immich
-IMMICH_DB_PASS=your_password
-
-# Nextcloud
-NC_DB_ROOT_PASS=your_root_password
-NC_DB_USER=nextcloud
-NC_DB_PASS=your_password
-NC_ADMIN_USER=admin
-NC_ADMIN_PASS=your_password
-
-# Pi-hole
-PIHOLE_WEBPASSWORD=your_password
-
-# サーバーIPアドレス
-# メリット: IPが変わった場合にここだけ変更すれば全サービスに反映される。
-#           複数環境（自宅/VPS など）でも .env を差し替えるだけで対応可能。
-SERVER_IP=192.168.0.2
+```bash
+cp .env.example .env
 ```
+
+`SERVER_IP`(サーバーの LAN の IPv4 アドレス)は必須。Docker の公開ポートはこのアドレスだけで待ち受け、未設定だと `docker compose` がエラーで止まる。IP が変わったときは、ここだけ変えれば全サービスに反映される。
 
 ### 2. マウントポイントの準備
 
@@ -114,6 +90,9 @@ docker image prune -f
 
 - ホストの `/mnt/nas/share` を共有
 - ポートを 1139/1445 にオフセット（標準の 139/445 から変更）
+- イメージは `ghcr.io/servercontainers/samba` の smbd だけの版（`smbd-only-latest`）。ユーザーと共有の設定は環境変数で渡す
+- 読み取り専用で共有する。書き込みは samba の設定（`read only = yes`）と `:ro` マウントの両方で止めている。書き込めるようにするには両方を外す
+- アカウントの UID は `.env` の `SAMBA_UID`（省略時 1000）。共有フォルダの持ち主の UID に合わせる（持ち主だけが読めるファイルも読めるように）
 
 ### Time Machine
 
@@ -138,20 +117,22 @@ docker image prune -f
 - カスタムDockerfileでビルド（`./nextcloud-custom`）
 - アップロードサイズ制限を解除済み
 - バックグラウンドジョブは `nextcloud-cron` コンテナが5分ごとに実行
+- Nextcloud 本体（`/var/www/html`）は名前付きボリューム `nextcloud-html` に置き、web と cron の両方から同じものを使う。アプリストアから入れたアプリ（`custom_apps`）もここに入るので、`docker compose down` しても消えない
+- occ や cron が作るリンク（通知メールなど）の URL は `http://<SERVER_IP>:8080`（`OVERWRITECLIURL`）
 
 ### Ollama + Open WebUI
 
 **メリット:** LLMをローカルで動かせるためAPIコスト・通信遅延がゼロになり、入力した内容が外部に送信されない。Open WebUI で ChatGPT ライクなUIが手軽に使える。
 
 - GPU未使用のCPU推論構成
-- Open WebUI: `http://localhost:3000`
+- Open WebUI: `http://<SERVER_IP>:3000`
 
 ### Netdata
 
 **メリット:** CPU・メモリ・ディスク・ネットワークをリアルタイムで可視化できる。異常の兆候を早期に検知でき、Dockerコンテナ単位の使用量も一目で把握できる。
 
 - ホストの `/proc`, `/sys` をマウントしてシステム全体を監視
-- ダッシュボード: `http://localhost:19999`
+- ダッシュボード: `http://<SERVER_IP>:19999`
 
 ### Pi-hole
 
@@ -159,4 +140,3 @@ docker image prune -f
 
 - ホストネットワーク使用（DNS port 53 を直接リッスン）
 - 管理UI: `http://<SERVER_IP>:8888/admin`
-- ローカルIPv4は `.env` の `SERVER_IP` で設定

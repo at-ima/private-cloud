@@ -3,20 +3,35 @@ services:
   # ============================================================
   # Samba ファイル共有
   # ============================================================
-  # NOTE: dperson/samba はアーカイブ済み（メンテ終了）
-  # 将来的に ghcr.io/servercontainers/samba への移行を推奨
+  # 読み取り専用で共有する。書き込みは samba の設定(read only)と :ro マウントの両方で止める。
+  # アカウントの UID は共有フォルダの持ち主に合わせる(持ち主だけが読めるファイルも読めるように)。
   samba:
-    image: dperson/samba
+    image: ghcr.io/servercontainers/samba:smbd-only-latest
     container_name: samba
     restart: unless-stopped
     ports:
-      - "1139:139"
-      - "1445:445"
+      - "${SERVER_IP:?set SERVER_IP in .env}:1139:139"
+      - "${SERVER_IP:?set SERVER_IP in .env}:1445:445"
     volumes:
-      - /mnt/nas/share:/share
-    command: >
-      -u "${SAMBA_USER};${SAMBA_PASS}"
-      -s "share;/share;yes;no;no;${SAMBA_USER}"
+      - /mnt/nas/share:/shares/share:ro
+    environment:
+      - ACCOUNT_${SAMBA_USER:?set SAMBA_USER in .env}=${SAMBA_PASS:?set SAMBA_PASS in .env}
+      - UID_${SAMBA_USER}=${SAMBA_UID:-1000}
+      # NetBIOS の名前解決(nmbd)は使わない。ブリッジネットワークの中では LAN に届かないため
+      - NETBIOS_DISABLE=1
+      - SAMBA_CONF_WORKGROUP=MYGROUP
+      - SAMBA_GLOBAL_CONFIG_server_SPACE_min_SPACE_protocol=SMB2
+      - >-
+        SAMBA_VOLUME_CONFIG_share=[share];
+        path = /shares/share;
+        valid users = ${SAMBA_USER};
+        guest ok = no;
+        read only = yes;
+        browseable = yes;
+        vfs objects = catia fruit streams_xattr;
+        wide links = no;
+        fruit:veto_appledouble = no;
+        veto files = /.apdisk/.DS_Store/.TemporaryItems/.Trashes/desktop.ini/ehthumbs.db/Network Trash Folder/Temporary Items/Thumbs.db/
 
   # ============================================================
   # Time Machine バックアップ
@@ -45,7 +60,7 @@ services:
     container_name: immich_server
     restart: unless-stopped
     ports:
-      - "2283:2283"
+      - "${SERVER_IP:?set SERVER_IP in .env}:2283:2283"
     volumes:
       - /mnt/nas/photos:/usr/src/app/upload
       - /etc/localtime:/etc/localtime:ro
@@ -87,17 +102,21 @@ services:
   # ============================================================
   # Nextcloud
   # ============================================================
+  # web(nextcloud)と cron(nextcloud-cron)は、同じ Dockerfile・ボリューム・環境変数を使う。
+  # Nextcloud 本体(/var/www/html)は名前付きボリュームに置き、両方から同じものを見る。
+  # (名前の無いボリュームだと、cron 側に本体が無く、down → up でアプリが消える)
   nextcloud:
     build: ./nextcloud-custom
     container_name: nextcloud
     restart: unless-stopped
     ports:
-      - "8080:80"
-    volumes:
-      - /mnt/nas/documents:/var/www/html/data
+      - "${SERVER_IP:?set SERVER_IP in .env}:8080:80"
+    volumes: &nextcloud-volumes
+      - nextcloud-html:/var/www/html
       - nextcloud-config:/var/www/html/config
+      - /mnt/nas/documents:/var/www/html/data
       - ./nextcloud-custom/upload-limit.ini:/usr/local/etc/php/conf.d/upload-limit.ini:ro
-    environment:
+    environment: &nextcloud-env
       - MYSQL_HOST=nextcloud-db
       - MYSQL_DATABASE=nextcloud
       - MYSQL_USER=${NC_DB_USER}
@@ -106,7 +125,10 @@ services:
       - NEXTCLOUD_ADMIN_PASSWORD=${NC_ADMIN_PASS}
       - REDIS_HOST=nextcloud-redis
       - APACHE_BODY_LIMIT=0
-      - NEXTCLOUD_TRUSTED_DOMAINS=*
+      # 初回インストールのときだけ使われる。いまの値は occ config:system:get trusted_domains で見る
+      - NEXTCLOUD_TRUSTED_DOMAINS=${SERVER_IP:?set SERVER_IP in .env}
+      # occ や cron が作るリンク(通知メールなど)の URL
+      - OVERWRITECLIURL=http://${SERVER_IP:?set SERVER_IP in .env}:8080
     depends_on:
       - nextcloud-db
       - nextcloud-redis
@@ -137,10 +159,8 @@ services:
     restart: unless-stopped
     entrypoint: /bin/sh
     command: -c 'while true; do php -f /var/www/html/cron.php; sleep 300; done'
-    volumes:
-      - /mnt/nas/documents:/var/www/html/data
-      - nextcloud-config:/var/www/html/config
-      - ./nextcloud-custom/upload-limit.ini:/usr/local/etc/php/conf.d/upload-limit.ini:ro
+    volumes: *nextcloud-volumes
+    environment: *nextcloud-env
     depends_on:
       - nextcloud
       - nextcloud-db
@@ -162,7 +182,7 @@ services:
     container_name: open-webui
     restart: unless-stopped
     ports:
-      - "3000:8080"
+      - "${SERVER_IP:?set SERVER_IP in .env}:3000:8080"
     volumes:
       - open-webui-data:/app/backend/data
     environment:
@@ -179,7 +199,7 @@ services:
     restart: unless-stopped
     pid: host
     ports:
-      - "19999:19999"
+      - "${SERVER_IP:?set SERVER_IP in .env}:19999:19999"
     cap_add:
       - SYS_PTRACE
       - SYS_ADMIN
@@ -209,7 +229,6 @@ services:
     environment:
       - TZ=Asia/Tokyo
       - WEBPASSWORD=${PIHOLE_WEBPASSWORD}
-      - FTLCONF_LOCAL_IPV4=${SERVER_IP}
       - FTLCONF_webserver_port=8888
     volumes:
       - pihole-config:/etc/pihole
@@ -218,6 +237,7 @@ services:
 volumes:
   immich-model-cache:
   immich-pgdata:
+  nextcloud-html:
   nextcloud-config:
   nextcloud-dbdata:
   pihole-config:
