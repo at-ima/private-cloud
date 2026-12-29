@@ -76,6 +76,8 @@ docker compose pull && docker compose up -d --build --force-recreate
 - `--build` — カスタムDockerfile（Nextcloud）を再ビルド
 - `--force-recreate` — イメージに変更がないコンテナも含めて強制的に作り直す
 
+Immich はメジャーバージョンのタグ(`v4` など)に固定しているため、この手順では同じメジャーの中でしか上がらない。次のメジャーに上げるときは、後述の Immich の節を参照。
+
 使わなくなった古いイメージはまとめて削除できる。
 
 ```bash
@@ -107,8 +109,10 @@ docker image prune -f
 
 **メリット:** Google フォトのような写真・動画管理をクラウドに頼らず自前で運用できる。顔認識・地図表示・アルバム共有などの機能を手元のデータで使える。
 
-- PostgreSQL (pgvecto-rs) + Redis 構成
+- PostgreSQL 19 (VectorChord) + Valkey (Redis 互換) 構成
 - 機械学習による顔認識・物体検出あり
+- server と machine-learning のイメージはメジャーバージョン(`v4`)に固定している。次のメジャーに上げるときは、リリースノートの移行手順を読んでから両方のタグを一緒に変える
+- Postgres のメジャー版を上げるときは、一度イメージのタグの末尾に `-upgrade` を付けて起動する。起動時にデータが変換され、元のデータはボリューム内の `<旧版>.bak` に残る。問題がなければ `-upgrade` を外す
 
 ### Nextcloud
 

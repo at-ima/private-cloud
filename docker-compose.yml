@@ -55,8 +55,10 @@ services:
   # ============================================================
   # Immich 写真管理
   # ============================================================
+  # Immich はメジャーバージョンを固定する(release だと一括更新で次のメジャーに上がってしまう)。
+  # 上げるときはリリースノートの移行手順を読んでから、server と ML のタグを一緒に変える
   immich-server:
-    image: ghcr.io/immich-app/immich-server:release
+    image: ghcr.io/immich-app/immich-server:v4
     container_name: immich_server
     restart: unless-stopped
     ports:
@@ -75,20 +77,22 @@ services:
       - immich-postgres
 
   immich-machine-learning:
-    image: ghcr.io/immich-app/immich-machine-learning:release
+    image: ghcr.io/immich-app/immich-machine-learning:v4
     container_name: immich_ml
     restart: unless-stopped
     volumes:
       - immich-model-cache:/cache
 
+  # Immich 公式の compose に合わせて Valkey(Redis 互換)を使う
   immich-redis:
-    image: redis:6.2-alpine
+    image: valkey/valkey:9-alpine
     container_name: immich_redis
     restart: unless-stopped
 
   immich-postgres:
-    # Keeps pgvecto.rs available while Immich migrates existing data to VectorChord.
-    image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0
+    # Postgres のメジャー版を上げるときは、一度タグの末尾に -upgrade を付けて起動する。
+    # 起動時にデータを変換し、元のデータはボリューム内の <旧版>.bak に残る
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0
     container_name: immich_postgres
     restart: unless-stopped
     environment:
@@ -133,13 +137,16 @@ services:
       - nextcloud-db
       - nextcloud-redis
 
+  # LTS 版に固定する(Nextcloud が対応している版から選ぶ)
   nextcloud-db:
-    image: mariadb:10.11
+    image: mariadb:12.3
     container_name: nextcloud_db
     restart: unless-stopped
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_general_ci
     environment:
       - MYSQL_ROOT_PASSWORD=${NC_DB_ROOT_PASS}
+      # 版が上がったときに、起動時にシステムテーブルを更新する(mariadb-upgrade)
+      - MARIADB_AUTO_UPGRADE=1
       - MYSQL_DATABASE=nextcloud
       - MYSQL_USER=${NC_DB_USER}
       - MYSQL_PASSWORD=${NC_DB_PASS}
@@ -148,7 +155,7 @@ services:
 
   # Nextcloud ファイルロック用 Redis
   nextcloud-redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     container_name: nextcloud_redis
     restart: unless-stopped
 
