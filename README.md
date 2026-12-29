@@ -69,11 +69,11 @@ docker compose down
 イメージの更新を取得し、すべてのコンテナを作り直す。
 
 ```bash
-docker compose pull && docker compose up -d --build --force-recreate
+docker compose pull && docker compose build --pull && docker compose up -d --force-recreate
 ```
 
 - `pull` — 最新イメージをレジストリから取得
-- `--build` — カスタムDockerfile（Nextcloud）を再ビルド
+- `build --pull` — カスタムDockerfile（Nextcloud）を、ビルド元の `nextcloud:latest` を取り直してから再ビルド（`docker compose pull` だけではビルド元は更新されない）
 - `--force-recreate` — イメージに変更がないコンテナも含めて強制的に作り直す
 
 Immich はメジャーバージョンのタグ(`v4` など)に固定しているため、この手順では同じメジャーの中でしか上がらない。次のメジャーに上げるときは、後述の Immich の節を参照。
