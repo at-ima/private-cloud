@@ -130,6 +130,7 @@ docker image prune -f
 
 - GPU未使用のCPU推論構成
 - Open WebUI: `http://<SERVER_IP>:3000`
+- CORS はこの URL だけを許している(`CORS_ALLOW_ORIGIN`)。別の名前(ホスト名など)で開くときは、`docker-compose.yml` の `CORS_ALLOW_ORIGIN` に `;` 区切りで足す
 
 ### Netdata
 

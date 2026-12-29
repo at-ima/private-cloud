@@ -142,7 +142,8 @@ services:
     image: mariadb:12.3
     container_name: nextcloud_db
     restart: unless-stopped
-    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_general_ci
+    # innodb-log-file-size: Nextcloud の DB チェックの推奨(128MB 以上)に合わせる
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_general_ci --innodb-log-file-size=256M
     environment:
       - MYSQL_ROOT_PASSWORD=${NC_DB_ROOT_PASS}
       # 版が上がったときに、起動時にシステムテーブルを更新する(mariadb-upgrade)
@@ -194,6 +195,9 @@ services:
       - open-webui-data:/app/backend/data
     environment:
       - OLLAMA_BASE_URL=http://ollama:11434
+      # 既定の * だと、ブラウザで開いた別のサイトから API を読まれうる。開く URL だけを許す。
+      # 別の名前(ホスト名など)で開くときは ; 区切りで足す
+      - CORS_ALLOW_ORIGIN=http://${SERVER_IP:?set SERVER_IP in .env}:3000
     depends_on:
       - ollama
 
@@ -233,10 +237,15 @@ services:
     container_name: pihole
     restart: unless-stopped
     network_mode: host
+    cap_add:
+      # FTL のプロセス優先度を上げるため(misc.nice)
+      - SYS_NICE
     environment:
       - TZ=Asia/Tokyo
       - WEBPASSWORD=${PIHOLE_WEBPASSWORD}
       - FTLCONF_webserver_port=8888
+      # 時刻はホストが合わせる。コンテナにホストの時刻を変える権限(SYS_TIME)は渡さない
+      - FTLCONF_ntp_sync_active=false
     volumes:
       - pihole-config:/etc/pihole
       - pihole-dnsmasq:/etc/dnsmasq.d
